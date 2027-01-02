@@ -273,7 +273,7 @@ export default defineCommand({
 
       // --events: the windows the event map groups, each as a strip of its consecutive frames.
       const [a, b] = window(info, args.start, args.end);
-      const found = detectEvents({
+      const found = await detectEvents({
         info,
         start: a,
         end: b,

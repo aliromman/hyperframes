@@ -119,7 +119,7 @@ export default defineCommand({
             ? { cols: 4, rows: 4 }
             : undefined;
       const thr = num(args.thr, "--thr", 5);
-      const found = detectEvents({ info, start, end, roi, grid, thr });
+      const found = await detectEvents({ info, start, end, roi, grid, thr });
       if (found.frames < 3)
         throw new Fix(`under 3 frames between ${start}s and ${end}s`, "widen --start/--end");
       const dir = outDir(args.out, "measure/events");

@@ -34,9 +34,9 @@ describe.skipIf(noTools)("detectEvents", () => {
         ...["-map", "[v]", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "0"],
       ]);
 
-  it("tells an appear, a one-frame flash, a cut and a hold apart, each on its frame", () => {
+  it("tells an appear, a one-frame flash, a cut and a hold apart, each on its frame", async () => {
     const info = probeVideo(video);
-    const found = detectEvents({
+    const found = await detectEvents({
       info,
       start: 0,
       end: 3,

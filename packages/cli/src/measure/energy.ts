@@ -13,7 +13,7 @@ import {
 const ENERGY_RATE = 12;
 const STILL_SHOT_GREY_LEVELS = 0.1;
 
-export function energyCurve(clip: Clip, roi?: Roi): number[] {
+export function energyCurve(clip: Clip, roi?: Roi): Promise<number[]> {
   const opts = { fps: ENERGY_RATE, width: 270, gray: true, roi };
   return withClipFrames(clip, opts, (film) => {
     const curve: number[] = [];

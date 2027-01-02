@@ -666,7 +666,7 @@ async function captureProject(
   };
 }
 
-function regeneratedVerdict(
+async function regeneratedVerdict(
   s: Segment,
   reference: string,
   yours: string,
@@ -682,7 +682,7 @@ function regeneratedVerdict(
   ];
   // Yours may be another size: the region is the same share of its frame.
   const mine = roi && scaleRoi(roi, b.width / ref.width, b.height / ref.height);
-  const energy = compareEnergy(energyCurve(a, roi), energyCurve(b, mine));
+  const energy = compareEnergy(await energyCurve(a, roi), await energyCurve(b, mine));
   const looks = compareLook(look(a, 2, roi), look(b, 2, mine));
   const moves = energy.mean_ratio >= ENERGY_RATIO[0] && energy.mean_ratio <= ENERGY_RATIO[1];
   return { pass: moves && sameLook(looks), energy, look: looks };
@@ -734,14 +734,14 @@ interface VerdictContext {
   offset: number;
 }
 
-function segmentVerdicts(
+async function segmentVerdicts(
   segments: Segment[],
   series: Series,
   worstCell: number[],
   ks: number[],
   ctx: VerdictContext,
-): SegmentVerdict[] {
-  return segments.map((s) => {
+): Promise<SegmentVerdict[]> {
+  const verdict = async (s: Segment): Promise<SegmentVerdict> => {
     const head = { id: s.id, window: [s.start, s.end] as [number, number], pixels: s.pixels };
     if (s.pixels === "regenerated" && !s.drawn) return regeneratedSegment(s, head, ctx);
     const [a, b] = [frameAt(s.start, ctx.ref.fps), frameAt(s.end, ctx.ref.fps)];
@@ -760,15 +760,18 @@ function segmentVerdicts(
       ssim: st,
       worst_cell: lowestCell(mine, series, ks, ctx.ref),
     };
-  });
+  };
+  const verdicts: SegmentVerdict[] = [];
+  for (const s of segments) verdicts.push(await verdict(s));
+  return verdicts;
 }
 
 /** A wholly regenerated segment with nothing drawn over it: the person's gates, else motion and look. */
-function regeneratedSegment(
+async function regeneratedSegment(
   s: Segment,
   head: { id: string; window: [number, number]; pixels: Segment["pixels"] },
   ctx: VerdictContext,
-): SegmentVerdict {
+): Promise<SegmentVerdict> {
   if (ctx.mode !== "video")
     return {
       ...head,
@@ -777,7 +780,14 @@ function regeneratedSegment(
     };
   if (s.end <= -ctx.offset)
     return { ...head, pass: null, note: "yours starts after this segment at this offset" };
-  const moved = regeneratedVerdict(s, ctx.reference, ctx.yours, ctx.ref, undefined, ctx.offset);
+  const moved = await regeneratedVerdict(
+    s,
+    ctx.reference,
+    ctx.yours,
+    ctx.ref,
+    undefined,
+    ctx.offset,
+  );
   const person = ctx.person.get(s);
   // No face to judge (a product shot): motion and look decide.
   if (!person || person.pass === null) return { ...head, ...moved };
@@ -812,13 +822,13 @@ function lowestCell(
 /** A segment with a regenerated person (its box, or the whole frame): the person by motion and look, the cells
  * outside the box by SSIM, and each drawn element over the person by itself. */
 // fallow-ignore-next-line complexity
-function mixedVerdict(
+async function mixedVerdict(
   s: Segment,
   head: { id: string; window: [number, number]; pixels: Segment["pixels"] },
   mine: number[],
   series: Series,
   ctx: VerdictContext,
-): SegmentVerdict {
+): Promise<SegmentVerdict> {
   const whole = s.pixels === "regenerated";
   const roi: Roi = whole
     ? [0, 0, ctx.ref.width, ctx.ref.height]
@@ -826,7 +836,7 @@ function mixedVerdict(
   const rest = whole ? [] : cellsOutside(roi, ctx.ref.width, ctx.ref.height);
   const moved =
     ctx.mode === "video"
-      ? regeneratedVerdict(
+      ? await regeneratedVerdict(
           s,
           ctx.reference,
           ctx.yours,
@@ -1572,7 +1582,7 @@ export async function diffVideos(options: DiffOptions): Promise<DiffResult> {
           );
     }
     const segments = opts.segments
-      ? segmentVerdicts(opts.segments, series, worstCell, ks, {
+      ? await segmentVerdicts(opts.segments, series, worstCell, ks, {
           reference: opts.reference,
           yours: opts.yours,
           ref,

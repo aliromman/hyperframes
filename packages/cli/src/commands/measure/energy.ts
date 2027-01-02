@@ -31,7 +31,7 @@ export default defineCommand({
     json: jsonArg,
   },
   async run({ args }) {
-    await runMeasure(() => {
+    await runMeasure(async () => {
       const [a, b] = [probeVideo(String(args.reference)), probeVideo(String(args.yours))];
       const start = num(args.start, "--start", 0);
       const yoursStart = num(args["yours-start"], "--yours-start", start);
@@ -50,8 +50,8 @@ export default defineCommand({
           ? parseRoi(args["yours-roi"], b.width, b.height)
           : roi && scaled(roi);
       const r = compareEnergy(
-        energyCurve(videoClip(a.path, start, seconds, a), roi),
-        energyCurve(videoClip(b.path, yoursStart, seconds, b), yoursRoi),
+        await energyCurve(videoClip(a.path, start, seconds, a), roi),
+        await energyCurve(videoClip(b.path, yoursStart, seconds, b), yoursRoi),
       );
       return {
         reference: a.path,

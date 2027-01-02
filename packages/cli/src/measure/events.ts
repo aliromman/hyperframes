@@ -234,14 +234,14 @@ export interface Detected {
 }
 
 /** Every cut, flash, step, change and hold of a window of a video. */
-export function detectEvents(opts: DetectOptions): Detected {
+export function detectEvents(opts: DetectOptions): Promise<Detected> {
   const { info, start, end, roi } = opts;
   const clip = videoClip(info.path, start, end - start, info);
   return withClipFrames(clip, { roi, width: EVENT_W }, (film) => eventsIn(film, clip, opts));
 }
 
 // fallow-ignore-next-line complexity
-function eventsIn(film: FrameFile, clip: Clip, opts: DetectOptions): Detected {
+async function eventsIn(film: FrameFile, clip: Clip, opts: DetectOptions): Promise<Detected> {
   const { info, start, roi, grid } = opts;
   const { w, h } = film;
   const thr = opts.thr ?? 5;
@@ -252,7 +252,7 @@ function eventsIn(film: FrameFile, clip: Clip, opts: DetectOptions): Detected {
   const g = Array.from({ length: film.count }, (_, i) => grey(film.read(i, one)));
   const wholeG = sameAsWhole
     ? g
-    : withClipFrames(clip, { width: EVENT_W, gray: true }, (all) =>
+    : await withClipFrames(clip, { width: EVENT_W, gray: true }, (all) =>
         Array.from({ length: all.count }, (_, i) => all.read(i)),
       );
   const wholeH = wholeG[0] ? wholeG[0].length / EVENT_W : h;

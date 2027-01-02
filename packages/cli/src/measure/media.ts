@@ -1,6 +1,7 @@
 // Decode with ffmpeg into raw arrays, so measuring and comparing need nothing but node and ffmpeg.
 // Ported from the Studio's viral-clone media.mjs and tool.mjs.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   closeSync,
   existsSync,
@@ -11,6 +12,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -429,7 +431,11 @@ export interface FrameFile {
 }
 
 /** Like {@link readClip}, for a clip of any length: `use` reads the frames it needs, and the file is then removed. */
-export function withClipFrames<T>(clip: Clip, opts: ClipOptions, use: (film: FrameFile) => T): T {
+export async function withClipFrames<T>(
+  clip: Clip,
+  opts: ClipOptions,
+  use: (film: FrameFile) => T | Promise<T>,
+): Promise<T> {
   const { filters, w, h } = sized(clip, opts);
   const size = w * h * (opts.gray ? 1 : 3);
   const work = mkdtempSync(join(tmpdir(), "hf-measure-clip-"));
@@ -438,11 +444,7 @@ export function withClipFrames<T>(clip: Clip, opts: ClipOptions, use: (film: Fra
     const file = (fd = openSync(join(work, "frames.raw"), "w+"));
     // Off Windows an open file can lose its name, so a run that is killed leaves nothing behind.
     if (process.platform !== "win32") rmSync(work, { recursive: true, force: true });
-    execFileSync(
-      ffmpegBin(),
-      [...FFMPEG_QUIET, ...rawFrames(clip.input, filters, opts.gray, opts.limit)],
-      { windowsHide: true, stdio: ["ignore", file, "pipe"] },
-    );
+    await ffmpegInto(file, rawFrames(clip.input, filters, opts.gray, opts.limit));
     const read = (i: number, into: Uint8Array = new Uint8Array(size)) => {
       for (let got = 0; got < size; ) {
         const n = readSync(file, into, got, size - got, i * size + got);
@@ -451,10 +453,30 @@ export function withClipFrames<T>(clip: Clip, opts: ClipOptions, use: (film: Fra
       }
       return into;
     };
-    return use({ count: Math.floor(fstatSync(file).size / size), w, h, read });
+    return await use({ count: Math.floor(fstatSync(file).size / size), w, h, read });
   } finally {
     if (fd !== undefined) closeSync(fd);
     rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** Writes ffmpeg's stdout to an open file through a pipe: with a file of its own, ffmpeg outlives a killed CLI. */
+async function ffmpegInto(file: number, args: string[]): Promise<void> {
+  const command = [ffmpegBin(), ...FFMPEG_QUIET, ...args];
+  const ffmpeg = spawn(command[0]!, command.slice(1), {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const closed = once(ffmpeg, "close");
+  closed.catch(() => {});
+  let said = "";
+  ffmpeg.stderr.setEncoding("utf8").on("data", (text: string) => (said += text));
+  try {
+    for await (const chunk of ffmpeg.stdout) writeFileSync(file, chunk);
+    const [code] = await closed;
+    if (code !== 0) throw new Error(`Command failed: ${command.join(" ")}\n${said}`);
+  } finally {
+    ffmpeg.kill();
   }
 }
 

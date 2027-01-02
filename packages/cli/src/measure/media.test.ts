@@ -232,13 +232,13 @@ describe.skipIf(!ffmpeg)("an odd box", () => {
     }
   });
 
-  it("reads the same frames from a temporary file, in any order, and removes it", () => {
+  it("reads the same frames from a temporary file, in any order, and removes it", async () => {
     const left = () => readdirSync(tmpdir()).filter((name) => name.startsWith("hf-measure-clip-"));
     const before = left();
     const clip = videoClip(path);
     for (const opts of [{ gray: true }, { roi: [3, 5, 31, 17] as Roi, fps: 5 }]) {
       const { frames, w, h } = readClip(clip, opts);
-      withClipFrames(clip, opts, (film) => {
+      await withClipFrames(clip, opts, (film) => {
         expect([film.count, film.w, film.h]).toEqual([frames.length, w, h]);
         const into = new Uint8Array(frames[0]!.length);
         for (const i of [frames.length - 1, 0, 2])
@@ -246,12 +246,22 @@ describe.skipIf(!ffmpeg)("an odd box", () => {
         expect(() => film.read(film.count)).toThrow("cut short");
       });
     }
-    expect(() =>
+    await expect(
       withClipFrames(clip, {}, () => {
         throw new Error("stop");
       }),
-    ).toThrow("stop");
+    ).rejects.toThrow("stop");
+    await expect(
+      withClipFrames({ ...clip, input: ["-i", join(dir, "gone.mp4")] }, {}, () => {}),
+    ).rejects.toThrow("gone.mp4");
     expect(left()).toEqual(before);
+  });
+
+  // ffmpeg prints a line or more per damaged block: over Node's default 1 MiB for a long film.
+  it("reads a clip whose ffmpeg run prints over 1 MiB of errors", async () => {
+    const input = ["-v", "trace", "-stream_loop", "400", "-i", path];
+    const count = await withClipFrames({ ...videoClip(path), input }, {}, (film) => film.count);
+    expect(count).toBe(4010);
   });
 });
 
