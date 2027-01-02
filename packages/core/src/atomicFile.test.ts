@@ -659,7 +659,6 @@ describe("createFileAtomically", () => {
   });
 });
 
-// Only Windows holds a file a moment after its reader is done, so only there is a refused rename tried again.
 describe("createCopyAtomically", () => {
   let dir: string;
   beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "atomic-copy-test-"))));
@@ -682,6 +681,19 @@ describe("createCopyAtomically", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["a.txt", "b.txt"]);
   });
 
+  it("takes a fresh temporary name when another writer holds one, leaving theirs alone", async () => {
+    writeFileSync(join(dir, "a.txt"), "a");
+    const file = join(dir, "copy.txt");
+    vi.mocked(crypto.randomBytes).mockImplementationOnce(
+      () => Buffer.from("aaaaaa", "hex") as never,
+    );
+    writeFileSync(`${file}.hfaaaaaa.tmp`, "theirs");
+    await createCopyAtomically(join(dir, "a.txt"), file);
+    expect(readFileSync(file, "utf-8")).toBe("a");
+    expect(readFileSync(`${file}.hfaaaaaa.tmp`, "utf-8")).toBe("theirs");
+    expect(fs.readdirSync(dir)).toHaveLength(3);
+  });
+
   it("makes the copy of a read-only file writable", async () => {
     writeFileSync(join(dir, "a.txt"), "a", { mode: 0o444 });
     await createCopyAtomically(join(dir, "a.txt"), join(dir, "copy.txt"));
@@ -700,6 +712,7 @@ describe("createCopyAtomically", () => {
   });
 });
 
+// Only Windows holds a file a moment after its reader is done, so only there is a refused rename tried again.
 describe("replaceFileAtomically on a busy target", () => {
   const dirs: string[] = [];
   const platform = process.platform;

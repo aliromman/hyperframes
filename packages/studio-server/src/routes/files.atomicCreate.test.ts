@@ -109,3 +109,21 @@ it("duplicates a film without reading it into this process", async () => {
   expect(reads.filter((path) => path.endsWith("film.mp4"))).toEqual([]);
   expect(fs.readFileSync(join(project, "film (copy).mp4"), "utf-8")).toBe("film");
 });
+
+it("gives duplicates started together a name each", async () => {
+  const duplicate = () =>
+    app().request("http://localhost/projects/demo/duplicate-file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "index.html" }),
+    });
+  const responses = await Promise.all([duplicate(), duplicate(), duplicate()]);
+
+  expect(responses.map((response) => response.status)).toEqual([201, 201, 201]);
+  expect(fs.readdirSync(project).sort()).toEqual([
+    "index (copy 2).html",
+    "index (copy 3).html",
+    "index (copy).html",
+    "index.html",
+  ]);
+});

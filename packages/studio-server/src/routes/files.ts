@@ -702,10 +702,16 @@ function forbiddenWriteTarget(c: RouteContext, projectDir: string, path: string)
     : c.json({ error: "forbidden" }, 403);
 }
 
+const copiesUnderWay = new Set<string>();
+
 /**
- * Generate a copy name: foo.html → foo (copy).html → foo (copy 2).html
+ * Generate a copy name no file and no copy under way has: foo.html → foo (copy).html → foo (copy 2).html
  */
 function generateCopyPath(projectDir: string, originalPath: string): string {
+  const taken = (path: string) => {
+    const file = resolve(projectDir, path);
+    return copiesUnderWay.has(file) || existsSync(file);
+  };
   const ext = originalPath.includes(".") ? "." + originalPath.split(".").pop() : "";
   const base = ext ? originalPath.slice(0, -ext.length) : originalPath;
 
@@ -715,7 +721,7 @@ function generateCopyPath(projectDir: string, originalPath: string): string {
   let num = copyMatch ? (copyMatch[1] ? parseInt(copyMatch[1]) + 1 : 2) : 1;
 
   let candidate = num === 1 ? `${cleanBase} (copy)${ext}` : `${cleanBase} (copy ${num})${ext}`;
-  while (existsSync(resolve(projectDir, candidate))) {
+  while (taken(candidate)) {
     num++;
     candidate = `${cleanBase} (copy ${num})${ext}`;
   }
@@ -3712,6 +3718,8 @@ export function registerFileRoutes(api: Hono, adapter: StudioApiAdapter): void {
     if (!destAbs) return forbiddenWriteTarget(c, project.dir, copyPath);
 
     ensureDir(project.dir, destAbs);
+    const underWay = resolve(project.dir, copyPath);
+    copiesUnderWay.add(underWay);
     try {
       await createCopyAtomically(srcAbs, destAbs);
     } catch (error) {
@@ -3719,6 +3727,8 @@ export function registerFileRoutes(api: Hono, adapter: StudioApiAdapter): void {
         throw error;
       }
       return c.json({ error: "already exists" }, 409);
+    } finally {
+      copiesUnderWay.delete(underWay);
     }
 
     return c.json({ ok: true, path: copyPath }, 201);

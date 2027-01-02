@@ -247,22 +247,48 @@ export async function createCopyAtomically(
   filePath: string,
   link: typeof fsp.link = fsp.link,
 ): Promise<void> {
-  const { COPYFILE_EXCL, COPYFILE_FICLONE } = fs.constants;
-  const tempPath = atomicTempPath(filePath);
+  const tempPath = await copyToTempSibling(source, filePath);
   try {
-    await fsp.copyFile(source, tempPath, COPYFILE_EXCL | COPYFILE_FICLONE);
     const { mode } = await fsp.stat(tempPath);
     if (!(mode & 0o200)) await fsp.chmod(tempPath, mode | 0o200);
     try {
       await link(tempPath, filePath);
     } catch (error) {
       if (!cannotHardLink(error)) throw error;
-      await fsp.copyFile(tempPath, filePath, COPYFILE_EXCL);
+      await renameOntoNewName(tempPath, filePath);
     }
   } finally {
     await fsp
       .rm(tempPath, { force: true })
       .catch((error) => warnLeftBehind(filePath, tempPath, error));
+  }
+}
+
+async function copyToTempSibling(source: string, filePath: string): Promise<string> {
+  const { COPYFILE_EXCL, COPYFILE_FICLONE } = fs.constants;
+  for (let attempt = 1; ; attempt++) {
+    const tempPath = atomicTempPath(filePath);
+    try {
+      await fsp.copyFile(source, tempPath, COPYFILE_EXCL | COPYFILE_FICLONE);
+      return tempPath;
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") {
+        await fsp.rm(tempPath, { force: true }).catch(() => undefined);
+        throw error;
+      }
+      if (attempt >= TEMP_NAME_TRIES) throw error;
+    }
+  }
+}
+
+/** Without hard links: an empty file takes the name, or finds it taken, and the finished copy replaces it. */
+async function renameOntoNewName(tempPath: string, filePath: string): Promise<void> {
+  await (await fsp.open(filePath, "wx")).close();
+  try {
+    await renameWithRetryAsync(tempPath, filePath);
+  } catch (error) {
+    await fsp.rm(filePath, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
